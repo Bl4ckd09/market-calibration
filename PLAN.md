@@ -31,7 +31,10 @@ Written on 25 December 2026, before any price was compared with any outcome. Onl
 
 **The newer part is scored once.** Any later change is reported as a later change.
 
+**Change made on 25 December 2026, before the newer part was scored.** The 1 hour snapshot is dropped for esports. About 98% of those prices were already below 0.03 or above 0.97, and trading usually stopped about an hour before the listed end, so the matches were over. This was seen from prices and trade times, without outcomes. The older part had been fitted once by then, and is fitted again without these rows.
+
 **Known limits.**
+- The result can be known before the scheduled time in other topics too. One example is a city's highest temperature when the listed end falls in its evening.
 - The last trade can sit on the bid or the ask, so a small gap is not a trading profit. No fees or spreads are modelled.
 - Events are treated as independent. Markets on the same game or the same coin can be separate events, so ranges can be too narrow.
 - Polymarket's mix of markets changes a lot over time.
