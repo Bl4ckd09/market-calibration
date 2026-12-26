@@ -1,0 +1,18 @@
+[
+  {
+    "probe": "calibration.py",
+    "files": [
+      "calibrate.py"
+    ],
+    "expected": {
+      "interior_gain": true,
+      "unclipped_raw_gain": true
+    },
+    "advisory": [
+      "unclipped_raw_gain"
+    ],
+    "debt": {},
+    "control": "interior_gain",
+    "rejected": false
+  }
+]
