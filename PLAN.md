@@ -39,3 +39,5 @@ Written on 25 December 2026, before any price was compared with any outcome. Onl
 - Events are treated as independent. Markets on the same game or the same coin can be separate events, so ranges can be too narrow.
 - Polymarket's mix of markets changes a lot over time.
 - Published studies already report the bias itself (arXiv 2602.19520 and others). Only the later-months check is new here.
+
+**Rescore planned on 29 December 2026, after the first score was known.** The first run had three faults, listed in the README. The corrected method (`causal-v2`) is run once on release `v2026-12-24.1`, because the files of `v2026-12-23` were removed upstream. The split, topics, snapshots, correction, main measure and pass rule stay the same. The July to December markets were already scored once, so this run is a diagnostic. It cannot count as a fresh test, whatever it shows. The original numbers stay in `results/`.
