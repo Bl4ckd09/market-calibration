@@ -1,6 +1,11 @@
 # Are prediction market prices well calibrated, and does the bias last?
 
-**Result.** Polymarket prices were close to the true win rates. A correction learned from markets before July 2026 did not improve prices from July to 15 December 2026.
+**Historical study.** The figures below come from the original run in
+`results/`. That run clipped the raw log loss baseline, took the highest
+price when trades shared a timestamp and included some June observations
+for markets scheduled in July. The revised method has no historical score yet.
+
+**Original result.** Polymarket prices were close to the true win rates. A correction learned from markets before July 2026 did not improve prices from July to 15 December 2026.
 
 | Measure, newer part | Value |
 |---|---|
@@ -32,12 +37,41 @@ Dashed lines are the older part, solid lines the newer part. Jagged lines come f
 - Related markets can sit in separate events, so the range may be too narrow.
 - Earlier studies measured the bias itself, for example [arXiv 2602.19520](https://arxiv.org/abs/2602.19520).
 
-## Run it
+## Revised method
 
-```
-bash data/fetch.sh                  # 5.8 GB, resumes by month
+The revised analysis (`causal-v2`) keeps the original event split. For the
+newer sample, both the snapshot and the trade supplying its price must fall
+on or after July 1, 2026 at 00:00 UTC. Earlier trades can still contribute
+to cumulative volume. The data lacks resolution timestamps, so this cutoff
+cannot establish when every training outcome became public.
+
+The trade files have second precision and no sequence field. When multiple
+trades share the latest eligible second, each contributes equally to the
+mean price. This is an estimate of the price in that second.
+
+Raw log loss uses the observed price. Prices outside the open interval
+(0, 1) stop scoring. Only the regression input uses the original clipping
+limits of 0.005 and 0.995. The score reports the slope used for the
+correction in `applied_slope` and identifies pooled fits in `used_pooled`.
+The two diagnostic slopes describe separate fits to each period.
+
+## Run the revised analysis
+
+The revised commands use `data/snapshots-v2.parquet` and `results-v2/`.
+Scoring checks the snapshot digest recorded during fitting and refuses
+a second run in the same results directory.
+
+```bash
+bash data/fetch.sh
 uv run test_calibrate.py
-uv run calibrate.py snapshots       # about 2 minutes
+uv run calibrate.py snapshots
+uv run calibrate.py topics-sample
 uv run calibrate.py fit
-uv run calibrate.py score --topic-matches 194   # refuses to run twice
+```
+
+Check the 200 labels in `data/topics_sample-v2.csv` by hand. Use the new
+count of correct labels for `TOPIC_MATCHES`. Scoring requires at least 190.
+
+```bash
+uv run calibrate.py score --topic-matches "$TOPIC_MATCHES"
 ```

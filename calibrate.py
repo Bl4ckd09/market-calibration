@@ -11,6 +11,8 @@ import re
 import duckdb
 import numpy as np
 
+METHOD = "causal-v2"
+SNAPSHOTS = "snapshots-v2.parquet"
 HORIZONS = ("30d", "7d", "1d", "1h")
 SPORTS = """epl nba wnba nbasl nhl nfl mlb mls nwsl cbb cwbb cfb ncaab ncaaf ufc f1
 atp wta itf utr ppa pga kft dpwt indycar nascar boxing zuffa chess pdcdarts pdc ucl uel
@@ -116,7 +118,7 @@ def snapshots(data):
             SELECT * FROM (VALUES (1,'30d',2592000,172800), (2,'7d',604800,86400),
                                   (3,'1d',86400,21600), (4,'1h',3600,3600)) s(slot,horizon,seconds,max_age);
             CREATE TEMP TABLE monthly (market_id INTEGER, slot INTEGER,
-                last STRUCT(ts BIGINT, price FLOAT), volume DOUBLE, prior DOUBLE);
+                ts BIGINT, price_sum DOUBLE, n BIGINT, volume DOUBLE, prior DOUBLE);
             """)
         # Aggregate each trade once. Only the current bucket can contain trades exactly at its cutoff.
         for month in months:
@@ -129,19 +131,31 @@ def snapshots(data):
                              WHEN t.ts <= m.deadline - 86400 THEN 3 ELSE 4 END AS slot
                     FROM read_parquet(?) t JOIN eligible m USING (market_id)
                     WHERE t.ts <= m.deadline - 3600
+                ), timed AS (
+                    SELECT *, max(ts) FILTER (WHERE price IS NOT NULL)
+                        OVER (PARTITION BY market_id, slot) AS latest
+                    FROM matched
                 )
-                SELECT market_id, slot, max(struct_pack(ts := ts, price := price)) FILTER (WHERE price IS NOT NULL),
+                SELECT market_id, slot, latest,
+                    sum(price::DOUBLE) FILTER (WHERE ts = latest),
+                    count(price) FILTER (WHERE ts = latest),
                     sum(usd::DOUBLE), sum(usd::DOUBLE) FILTER (WHERE ts < deadline - seconds)
-                FROM matched JOIN slots USING (slot) GROUP BY market_id, slot
+                FROM timed JOIN slots USING (slot) GROUP BY market_id, slot, latest
                 """, [str(month)])
         db.execute("""
             CREATE TEMP TABLE candidates AS
-            WITH totals AS (
-                SELECT market_id, slot, max(last) AS last, sum(volume) AS volume, sum(prior) AS prior
-                FROM monthly GROUP BY market_id, slot
+            WITH latest AS (
+                SELECT *, max(ts) OVER (PARTITION BY market_id, slot) AS final_ts FROM monthly
+            ), totals AS (
+                SELECT market_id, slot,
+                    CASE WHEN final_ts IS NOT NULL THEN struct_pack(ts := final_ts,
+                        price := sum(price_sum) FILTER (WHERE ts = final_ts)
+                               / sum(n) FILTER (WHERE ts = final_ts)) END AS last,
+                    sum(volume) AS volume, sum(prior) AS prior
+                FROM latest GROUP BY market_id, slot, final_ts
             ), cumulative AS (
                 SELECT market_id, horizon, part, event_id, sched_ts, outcome, fallback, max_age,
-                    max(last) OVER w AS last_trade,
+                    last_value(last IGNORE NULLS) OVER w AS last_trade,
                     coalesce(sum(volume) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)
                         + coalesce(prior, 0) AS usd_before,
                     deadline - seconds AS cutoff
@@ -152,6 +166,8 @@ def snapshots(data):
                 cutoff - last_trade.ts AS age_seconds, sched_ts, fallback, part,
                 CASE WHEN fallback AND horizon = '1h' THEN 'fallback excludes 1h'
                      WHEN last_trade IS NULL THEN 'no prior price'
+                     WHEN part = 'newer' AND least(cutoff, last_trade.ts) < epoch(TIMESTAMPTZ '2026-07-01')
+                         THEN 'before July boundary'
                      WHEN cutoff - last_trade.ts > max_age THEN 'stale price'
                      WHEN usd_before < 1000 THEN 'under 1000 prior USD' END AS reason
             FROM cumulative
@@ -161,7 +177,7 @@ def snapshots(data):
             GROUP BY reason, horizon
             """).fetchall()}
         for horizon in HORIZONS:
-            for reason in ("fallback excludes 1h", "no prior price", "stale price", "under 1000 prior USD"):
+            for reason in ("fallback excludes 1h", "no prior price", "before July boundary", "stale price", "under 1000 prior USD"):
                 print(f"markets\t{reason}\t{horizon}\t{removed.get((reason, horizon), 0)}")
         db.create_function("classify", topic, [str, str], str, null_handling="special")
         db.execute("""
@@ -179,7 +195,7 @@ def snapshots(data):
             COPY (SELECT market_id, event_id, topic, horizon, price, outcome, usd_before,
                          age_seconds, sched_ts, fallback, part
                   FROM candidates JOIN labels USING (market_id) WHERE reason IS NULL)
-            TO {sql_path(data / 'snapshots.parquet')} (FORMAT PARQUET)
+            TO {sql_path(data / SNAPSHOTS)} (FORMAT PARQUET)
             """)
         for label, horizon, part, count in db.execute("""
             SELECT topic, horizon, part, count(*) FROM candidates JOIN labels USING (market_id)
@@ -198,12 +214,12 @@ def topics_sample(data):
                   SELECT topic, event_slug, question FROM sample
                   JOIN read_parquet(?) m ON try_cast(m.id AS INTEGER) = sample.market_id
                   ORDER BY hash(market_id, 1606), market_id)
-            TO {sql_path(data / 'topics_sample.csv')} (HEADER)
-            """, [str(data / "snapshots.parquet"), str(data / "markets.parquet")])
+            TO {sql_path(data / 'topics_sample-v2.csv')} (HEADER)
+            """, [str(data / SNAPSHOTS), str(data / "markets.parquet")])
 
 
-def logit(price):
-    p = np.clip(price, 0.005, 0.995)
+def logit(price, *, clip=False):
+    p = np.clip(price, 0.005, 0.995) if clip else price
     return np.log(p) - np.log1p(-p)
 
 
@@ -231,7 +247,7 @@ def load_part(db, data, part):
         SELECT topic, horizon, price::DOUBLE AS price, outcome,
             dense_rank() OVER (ORDER BY event_id) - 1 AS event
         FROM read_parquet(?) WHERE part = ?
-        """, [str(data / "snapshots.parquet"), part])
+        """, [str(data / SNAPSHOTS), part])
     return db.execute("SELECT DISTINCT topic, horizon FROM observations ORDER BY ALL").fetchall()
 
 
@@ -243,7 +259,7 @@ def cell(db, label, horizon):
 
 
 def fit_cell(price, y, group, counts):
-    return logistic(logit(price), y, 1 / counts[group])
+    return logistic(logit(price, clip=True), y, 1 / counts[group])
 
 
 def bands(label, horizon, price, y, group):
@@ -267,6 +283,8 @@ def write_bands(path, rows):
 
 
 def fit(data, results):
+    if (results / "score.json").exists():
+        raise FileExistsError("Cannot replace a fit after scoring")
     fits, pooled, rows = {}, {}, []
     with connect(data) as db:
         keys = load_part(db, data, "older")
@@ -280,7 +298,7 @@ def fit(data, results):
             fits.setdefault(label, {})[horizon] = {"intercept": a, "slope": b, "events": len(events), "used_pooled": use_pool}
             rows.extend(bands(label, horizon, p, y, group))
     results.mkdir(parents=True, exist_ok=True)
-    (results / "fit.json").write_text(json.dumps({"cells": fits, "pooled": pooled}, indent=2, allow_nan=False) + "\n")
+    (results / "fit.json").write_text(json.dumps(fit_record(data, fits, pooled), indent=2, allow_nan=False) + "\n")
     write_bands(results / "older_bands.csv", rows)
 
 
@@ -323,6 +341,31 @@ def plot(path, older, newer):
     plt.close(fig)
 
 
+def loss_gain(p, y, intercept, slope):
+    """Compare unmodified market odds to the fitted correction, in nats."""
+    if not np.all((0 < p) & (p < 1)):
+        raise ValueError("Raw log loss requires finite prices strictly between zero and one")
+    x = logit(p)
+    # Only the predictor used by the fitted model was trained on clipped odds.
+    z = intercept + slope * logit(p, clip=True)
+    signed = 1.0 - 2.0 * y
+    # For y=1 the loss is softplus(-logit), and for y=0 it is softplus(logit).
+    # Keep both terms in log space even for a nearly certain prediction.
+    # Positive differences favor the correction.
+    delta = np.logaddexp(0, signed * x) - np.logaddexp(0, signed * z)
+    return delta, z
+
+
+def snapshot_digest(data):
+    import hashlib
+    with (data / SNAPSHOTS).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def fit_record(data, cells, pooled):
+    return {"method": METHOD, "snapshot_sha256": snapshot_digest(data), "cells": cells, "pooled": pooled}
+
+
 def score(data, results, topic_matches):
     path = results / "score.json"
     if path.exists():
@@ -330,6 +373,10 @@ def score(data, results, topic_matches):
     if topic_matches is None or not 190 <= topic_matches <= 200:
         raise ValueError("Audit 200 sampled topics by hand, then pass --topic-matches with the correct count (190 to 200)")
     fits = json.loads((results / "fit.json").read_text())
+    if fits.get("method") != METHOD:
+        raise ValueError("Rebuild snapshots and fit with the current method")
+    if fits.get("snapshot_sha256") != snapshot_digest(data):
+        raise ValueError("Snapshot changed since fitting")
     older_slopes, older_bands, newer_bands, values, qualified = {}, [], [], {}, []
     with connect(data) as db:
         for label, horizon in load_part(db, data, "older"):
@@ -345,14 +392,13 @@ def score(data, results, topic_matches):
                 p, y, events, group, counts = cell(db, label, horizon)
                 newer_bands.extend(bands(label, horizon, p, y, group))
                 f = fits["cells"].get(label, {}).get(horizon) or fits["pooled"].get(horizon)
-                x = logit(p)
-                result = {"events": len(events), "older_slope": older_slopes.get(label, {}).get(horizon),
-                          "newer_slope": fit_cell(p, y, group, counts)[1], "brier_raw": float(np.average((p - y)**2, weights=1 / counts[group])),
+                result = {"events": len(events), "older_diagnostic_slope": older_slopes.get(label, {}).get(horizon),
+                          "applied_slope": f["slope"] if f else None,
+                          "used_pooled": f.get("used_pooled", True) if f else None,
+                          "newer_diagnostic_slope": fit_cell(p, y, group, counts)[1], "brier_raw": float(np.average((p - y)**2, weights=1 / counts[group])),
                           "brier_corrected": None, "log_loss_gain": None, "included": len(events) >= 100}
                 if f is not None:
-                    z = f["intercept"] + f["slope"] * x
-                    signed = 1 - 2 * y
-                    delta = np.logaddexp(0, signed * x) - np.logaddexp(0, signed * z)
+                    delta, z = loss_gain(p, y, f["intercept"], f["slope"])
                     gains = np.bincount(group, weights=delta) / counts
                     result.update(log_loss_gain=float(gains.mean()),
                                   brier_corrected=float(np.average((sigmoid(z) - y)**2, weights=1 / counts[group])))
@@ -363,14 +409,16 @@ def score(data, results, topic_matches):
                 values.setdefault(label, {})[horizon] = result
             for label, slopes in older_slopes.items():
                 for horizon, slope in slopes.items():
-                    values.setdefault(label, {}).setdefault(horizon, {"events": 0, "older_slope": slope,
-                        "newer_slope": None, "brier_raw": None, "brier_corrected": None,
+                    values.setdefault(label, {}).setdefault(horizon, {"events": 0, "older_diagnostic_slope": slope,
+                        "applied_slope": None, "used_pooled": None,
+                        "newer_diagnostic_slope": None, "brier_raw": None, "brier_corrected": None,
                         "log_loss_gain": None, "included": False})
             interval = bootstrap(qualified, n_events) if qualified else None
             included = [r for horizons in values.values() for r in horizons.values() if r["included"]]
             summary = {key: float(np.mean([r[key] for r in included])) if included else None
                        for key in ("log_loss_gain", "brier_raw", "brier_corrected")}
-            summary.update(range_95=interval, verdict="bias lasts" if interval and interval[0] > 0 else "bias not established",
+            summary.update(method=METHOD, snapshot_sha256=fits["snapshot_sha256"], range_95=interval,
+                           verdict="bias lasts" if interval and interval[0] > 0 else "bias not established",
                            topic_matches=topic_matches, cells=values)
             write_bands(results / "newer_bands.csv", newer_bands)
             plot(results / "calibration.png", older_bands, newer_bands)
@@ -383,7 +431,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("snapshots", "topics-sample", "fit", "score"))
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
-    parser.add_argument("--results-dir", type=Path, default=Path("results"))
+    parser.add_argument("--results-dir", type=Path, default=Path("results-v2"))
     parser.add_argument("--topic-matches", type=int, help="Correct topics out of 200 checked by hand")
     args = parser.parse_args()
     try:
