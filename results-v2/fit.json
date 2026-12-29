@@ -1,0 +1,256 @@
+{
+  "method": "causal-v2",
+  "snapshot_sha256": "636bf09d42289db3b7fd054a03a763e3ee00da0d58848ccec25d16d069f470bd",
+  "cells": {
+    "crypto price levels": {
+      "1d": {
+        "intercept": -0.08609714664393954,
+        "slope": 1.0524576062979254,
+        "events": 2912,
+        "used_pooled": false
+      },
+      "1h": {
+        "intercept": -0.029432593907800328,
+        "slope": 1.1537962523622554,
+        "events": 3908,
+        "used_pooled": false
+      },
+      "30d": {
+        "intercept": -0.22326122364376094,
+        "slope": 1.0542092429935943,
+        "events": 90,
+        "used_pooled": true
+      },
+      "7d": {
+        "intercept": 0.18944359514026146,
+        "slope": 1.3644615135762554,
+        "events": 209,
+        "used_pooled": false
+      }
+    },
+    "crypto up or down": {
+      "1d": {
+        "intercept": 0.1027993188387122,
+        "slope": 0.6640686537878767,
+        "events": 1114,
+        "used_pooled": false
+      },
+      "1h": {
+        "intercept": 0.0013066526720195285,
+        "slope": 1.0722994064135485,
+        "events": 20857,
+        "used_pooled": false
+      },
+      "30d": {
+        "intercept": -0.22326122364376094,
+        "slope": 1.0542092429935943,
+        "events": 1,
+        "used_pooled": true
+      },
+      "7d": {
+        "intercept": -0.07873735521022912,
+        "slope": 1.0238014230931032,
+        "events": 10,
+        "used_pooled": true
+      }
+    },
+    "esports": {
+      "1d": {
+        "intercept": -0.04012691222977889,
+        "slope": 1.0717523550384325,
+        "events": 1553,
+        "used_pooled": false
+      },
+      "30d": {
+        "intercept": -0.22326122364376094,
+        "slope": 1.0542092429935943,
+        "events": 10,
+        "used_pooled": true
+      },
+      "7d": {
+        "intercept": -0.07873735521022912,
+        "slope": 1.0238014230931032,
+        "events": 75,
+        "used_pooled": true
+      }
+    },
+    "other": {
+      "1d": {
+        "intercept": -0.03194712199607967,
+        "slope": 1.0382741113735885,
+        "events": 4067,
+        "used_pooled": false
+      },
+      "1h": {
+        "intercept": -0.05887748624578227,
+        "slope": 1.0414034335363918,
+        "events": 4268,
+        "used_pooled": false
+      },
+      "30d": {
+        "intercept": -0.349821460038627,
+        "slope": 1.0579970432839738,
+        "events": 1892,
+        "used_pooled": false
+      },
+      "7d": {
+        "intercept": -0.05752299987118954,
+        "slope": 1.0455243833035168,
+        "events": 2928,
+        "used_pooled": false
+      }
+    },
+    "politics and world": {
+      "1d": {
+        "intercept": -0.09030817963942818,
+        "slope": 0.9805366422074601,
+        "events": 2878,
+        "used_pooled": false
+      },
+      "1h": {
+        "intercept": 0.030936636273056737,
+        "slope": 0.9767730563695164,
+        "events": 2350,
+        "used_pooled": false
+      },
+      "30d": {
+        "intercept": -0.1216658454368103,
+        "slope": 1.0282377335476391,
+        "events": 1561,
+        "used_pooled": false
+      },
+      "7d": {
+        "intercept": -0.005648289012799858,
+        "slope": 1.051854611085045,
+        "events": 2427,
+        "used_pooled": false
+      }
+    },
+    "posts and culture": {
+      "1d": {
+        "intercept": -0.030646677080959268,
+        "slope": 1.1286594463421036,
+        "events": 961,
+        "used_pooled": false
+      },
+      "1h": {
+        "intercept": -0.101080218742762,
+        "slope": 1.0618506753591,
+        "events": 806,
+        "used_pooled": false
+      },
+      "30d": {
+        "intercept": -0.22326122364376094,
+        "slope": 1.0542092429935943,
+        "events": 128,
+        "used_pooled": true
+      },
+      "7d": {
+        "intercept": -0.0680158914912417,
+        "slope": 1.0788368250798788,
+        "events": 363,
+        "used_pooled": false
+      }
+    },
+    "sports": {
+      "1d": {
+        "intercept": 0.0037155020865028052,
+        "slope": 1.0008252079161073,
+        "events": 10432,
+        "used_pooled": false
+      },
+      "1h": {
+        "intercept": 0.0018099698143103,
+        "slope": 1.0303224950532388,
+        "events": 22101,
+        "used_pooled": false
+      },
+      "30d": {
+        "intercept": -0.05866664200578903,
+        "slope": 1.0091125750892112,
+        "events": 271,
+        "used_pooled": false
+      },
+      "7d": {
+        "intercept": -0.09870520513713887,
+        "slope": 0.9332657662624477,
+        "events": 1237,
+        "used_pooled": false
+      }
+    },
+    "stocks and commodities": {
+      "1d": {
+        "intercept": 0.1282119923214501,
+        "slope": 0.9203591082646992,
+        "events": 1216,
+        "used_pooled": false
+      },
+      "1h": {
+        "intercept": 0.026081343837838097,
+        "slope": 1.069919766187056,
+        "events": 2985,
+        "used_pooled": false
+      },
+      "30d": {
+        "intercept": -0.22326122364376094,
+        "slope": 1.0542092429935943,
+        "events": 81,
+        "used_pooled": true
+      },
+      "7d": {
+        "intercept": -0.22662522447473776,
+        "slope": 0.9685962994644268,
+        "events": 370,
+        "used_pooled": false
+      }
+    },
+    "weather": {
+      "1d": {
+        "intercept": 0.12082519050020678,
+        "slope": 1.1090407861595015,
+        "events": 2845,
+        "used_pooled": false
+      },
+      "1h": {
+        "intercept": 0.05048145116895021,
+        "slope": 1.0504149417961175,
+        "events": 5756,
+        "used_pooled": false
+      },
+      "30d": {
+        "intercept": -0.22326122364376094,
+        "slope": 1.0542092429935943,
+        "events": 23,
+        "used_pooled": true
+      },
+      "7d": {
+        "intercept": -0.07873735521022912,
+        "slope": 1.0238014230931032,
+        "events": 55,
+        "used_pooled": true
+      }
+    }
+  },
+  "pooled": {
+    "1d": {
+      "intercept": 0.0038320674665001304,
+      "slope": 1.025286804187014,
+      "events": 27818
+    },
+    "1h": {
+      "intercept": 0.00461605294067342,
+      "slope": 1.0504346712646306,
+      "events": 62893
+    },
+    "30d": {
+      "intercept": -0.22326122364376094,
+      "slope": 1.0542092429935943,
+      "events": 4006
+    },
+    "7d": {
+      "intercept": -0.07873735521022912,
+      "slope": 1.0238014230931032,
+      "events": 7593
+    }
+  }
+}
