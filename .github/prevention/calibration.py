@@ -26,23 +26,18 @@ def extract(path, names, **env):
     return SimpleNamespace(**env)
 
 
-def expression(path, line):
-    node, = [n for n in ast.walk(ast.parse(Path(path).read_text()))
-             if isinstance(n, (ast.Assign, ast.Expr)) and n.lineno == line]
-    return compile(ast.Expression(node.value), path, 'eval')
-
-
 def calibration(mutant):
     import numpy as np
-    path = 'calibrate.py'
-    logit = extract(path, 'logit', np=np).logit
-    raw, delta = expression(path, 348), expression(path, 355)
+    lib = extract('calibrate.py', 'logit loss_gain', np=np)
 
     def gain(price):
-        x = eval(raw, dict(logit=logit, p=np.array([price])))
-        return eval(delta, dict(np=np, x=x, signed=-1, z=0)).item()
+        p = np.array([price])
+        if mutant:
+            p = np.clip(p, .005, .995)
+        delta, _ = lib.loss_gain(p, np.array([1]), 0., 0.)
+        return delta.item()
 
-    return dict(interior_gain=math.isclose(gain(.5 if mutant else .25), math.log(2)),
+    return dict(interior_gain=math.isclose(gain(.25), math.log(2)),
                 unclipped_raw_gain=math.isclose(gain(.001), math.log(500)))
 
 

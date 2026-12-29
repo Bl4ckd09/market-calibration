@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 import duckdb
 import numpy as np
 
-from calibrate import fit, logistic, score, sigmoid, snapshots, topic, topics_sample
+from calibrate import SNAPSHOTS, loss_gain, fit, logistic, score, sigmoid, snapshots, topic, topics_sample
 
 
 def timestamp(value):
@@ -46,10 +46,15 @@ def test_snapshots(data):
                 (8, "g", "test", True, "['0', '1']", "2026-12-15 23:59:59"),
                 (9, "i", "test", True, "['0.5', '0.5']", end),
                 (10, "j", "test", True, "['1', '0']", end),
+                (12, "l", "test", True, "[1,0]", "2026-07-01 00:59:59"),
+                (13, "m", "test", True, "[1,0]", "2026-07-01 01:00:00"),
+                (14, "n", "test", True, "[1,0]", "2026-07-01 01:00:00"),
                 (11, "k", "cs2-alpha-beta-2026-06-01", True, "['1', '0']", end),
             ]])
         db.executemany("INSERT INTO trades VALUES (?,?,?,?)", [
             (1, .1, h - 45000, 700), (1, .2, h - 90, 300), (1, .3, h, 10), (1, .25, h, 10),
+            (12, .1, july - 2, 1100), (13, .2, july - 1, 1100),
+            (14, .3, july - 1, 1100), (14, .7, july, 10),
             (1, .95, h + 1, 5000), (2, .2, h - 3601, 2000),
             (3, .2, h - 1, 600), (3, .3, h, 600), (3, .4, h + 1, 2000),
             (4, .4, after - 3601, 2000), (5, .45, game - 86401, 2000), (5, .5, game - 3601, 10),
@@ -58,7 +63,7 @@ def test_snapshots(data):
             (11, .5, h - 23 * 3600 - 1, 1000), (11, .6, h - 1, 10),
         ])
         db.execute("COPY markets TO ? (FORMAT PARQUET)", [str(data / "markets.parquet")])
-        for month, following in [("2026-05", "2026-06"), ("2026-06", "2026-07"), ("2026-12", "2027-01")]:
+        for month, following in [("2026-05", "2026-06"), ("2026-06", "2026-07"), ("2026-07", "2026-08"), ("2026-12", "2027-01")]:
             db.execute(f"""
                 COPY (SELECT * FROM trades WHERE ts >= {timestamp(month + '-01 00:00:00')}
                     AND ts < {timestamp(following + '-01 00:00:00')}) TO ? (FORMAT PARQUET)
@@ -69,11 +74,13 @@ def test_snapshots(data):
         rows = db.execute("""
             SELECT market_id, horizon, price, outcome, usd_before, age_seconds, epoch(sched_ts), fallback, part
             FROM read_parquet(?)
-            """, [str(data / "snapshots.parquet")]).fetchall()
+            """, [str(data / SNAPSHOTS)]).fetchall()
     cells = {(i, horizon): rest for i, horizon, *rest in rows}
     assert len(cells) == len(rows)
     price, outcome, volume, age, *_ = cells[1, "1h"]
-    assert np.isclose(price, .3) and age == 0, "snapshot used a future trade instead of the last trade at the cutoff"
+    assert np.isclose(price, .275) and age == 0, "average only the last second"
+    assert (12, "1h") not in cells and (13, "1h") not in cells, "pre-split observation"
+    assert np.isclose(cells[14, "1h"][0], .7) and cells[14, "1h"][-1] == "newer"
     assert volume == 1000 and outcome == 1
     assert {i for i, _ in cells}.isdisjoint({2, 3, 4, 7, 9})
     assert "stale price\t1h\t1" in output.getvalue()
@@ -88,10 +95,10 @@ def test_snapshots(data):
     assert output.getvalue().splitlines().count("markets\tesports excludes 1h\t1h\t1") == 1
     assert "rows\tesports\t1h\t" not in output.getvalue()
     topics_sample(data)
-    sample = (data / "topics_sample.csv").read_bytes()
+    sample = (data / "topics_sample-v2.csv").read_bytes()
     topics_sample(data)
-    assert sample == (data / "topics_sample.csv").read_bytes()
-    with (data / "topics_sample.csv").open(newline="") as file:
+    assert sample == (data / "topics_sample-v2.csv").read_bytes()
+    with (data / "topics_sample-v2.csv").open(newline="") as file:
         reader = csv.DictReader(file)
         assert reader.fieldnames == ["topic", "event_slug", "question"]
         assert len(list(reader)) == len({i for i, _ in cells})
@@ -142,8 +149,9 @@ def test_score(data, results, biased):
                     rows.append((event, "sports", "1h", price, y, part))
                     if i == 4 and j < 20:
                         rows.append((event, "esports", "1h", price, y, part))
+        rows.append(("rare", "other", "1h", .001, 1, "newer"))
         db.executemany("INSERT INTO snapshots VALUES (?,?,?,?,?,?)", rows)
-        db.execute("COPY snapshots TO ? (FORMAT PARQUET)", [str(data / "snapshots.parquet")])
+        db.execute("COPY snapshots TO ? (FORMAT PARQUET)", [str(data / SNAPSHOTS)])
     fit(data, results)
     trained = json.loads((results / "fit.json").read_text())
     sports = trained["cells"]["sports"]["1h"]
@@ -157,16 +165,30 @@ def test_score(data, results, biased):
     else:
         assert False, "score accepted a failed topic audit"
     assert not (results / "score.json").exists()
+    with TemporaryDirectory() as changed:
+        (Path(changed) / SNAPSHOTS).write_bytes(b"different snapshot")
+        with np.testing.assert_raises_regex(ValueError, "changed since fitting"):
+            score(Path(changed), results, 190)
     score(data, results, 190)
     report = (results / "score.json").read_bytes()
     scored = json.loads(report)
     assert (scored["range_95"][0] > 0) == biased, (prefix, scored["range_95"])
     assert (scored["verdict"] == "bias lasts") == biased
-    assert not scored["cells"]["esports"]["1h"]["included"]
+    assert scored["snapshot_sha256"] == trained["snapshot_sha256"]
+    rare = scored["cells"]["other"]["1h"]
+    correction = trained["pooled"]["1h"]
+    z = correction["intercept"] + correction["slope"] * np.log(.005 / .995)
+    assert rare["used_pooled"]
+    assert np.isclose(rare["log_loss_gain"], -np.log(.001) - np.logaddexp(0., -z))
+    pooled = scored["cells"]["esports"]["1h"]
+    assert not pooled["included"]
+    assert pooled["used_pooled"] and pooled["applied_slope"] == trained["pooled"]["1h"]["slope"]
+    assert pooled["older_diagnostic_slope"] != pooled["applied_slope"]
+    assert scored["cells"]["sports"]["1h"]["applied_slope"] == sports["slope"]
     assert np.isclose(scored["log_loss_gain"], scored["cells"]["sports"]["1h"]["log_loss_gain"])
     assert (results / "calibration.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     with (results / "newer_bands.csv").open(newline="") as file:
-        assert sum(int(row["rows"]) for row in csv.DictReader(file)) == 1460
+        assert sum(int(row["rows"]) for row in csv.DictReader(file)) == 1461
     try:
         score(data / "does-not-exist", results, 190)
     except FileExistsError:
@@ -175,7 +197,19 @@ def test_score(data, results, biased):
         assert False, "score accepted a second run"
 
 
+def test_raw_gain():
+    p = np.array([.001, .999, .25, .75])
+    y = np.array([1, 0, 1, 0])
+    gain, z = loss_gain(p, y, 0., 1.)
+    assert np.allclose(sigmoid(z), [.005, .995, .25, .75])
+    assert np.allclose(gain, [np.log(5), np.log(5), 0, 0])
+    for invalid in (0., 1., -1., np.nan, np.inf):
+        with np.testing.assert_raises(ValueError):
+            loss_gain(np.array([invalid]), np.array([1]), 0., 1.)
+
+
 if __name__ == "__main__":
+    test_raw_gain()
     test_topics()
     x = np.linspace(-3, 3, 30)
     assert np.allclose(logistic(x, sigmoid(.2 + 1.5 * x), np.linspace(1, 2, len(x))), [.2, 1.5])

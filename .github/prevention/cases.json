@@ -8,11 +8,9 @@
       "interior_gain": true,
       "unclipped_raw_gain": true
     },
-    "advisory": [
-      "unclipped_raw_gain"
-    ],
+    "advisory": [],
     "debt": {},
-    "control": "interior_gain",
+    "control": "unclipped_raw_gain",
     "rejected": false
   }
 ]
