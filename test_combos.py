@@ -149,6 +149,7 @@ def test_same_event(data):
     write_trades(data / "trades", "2026-09", [])
     r = run_score(data, data / "fills.parquet", data / "combos.parquet", data / "out")
     assert r["counts"]["cross_event"] == 0 and r["main"]["n"] == 0, r["counts"]
+    assert r["markup"]["price_over_product"] is None, r["markup"]
 
 
 def test_no_leg(data):
@@ -237,6 +238,27 @@ def test_future_trade(data):
     assert r["markup"]["n"] == 1, r["markup"]
     # 0.20 ** 3 = 0.008, not 0.90 ** 3
     assert abs(r["markup"]["price_over_product"] - 0.40 / 0.008) < 1e-4, r["markup"]
+
+
+def test_markup_ratio(data):
+    data = base_world(data)
+    buy = START + 3600
+    write_combos(data / "combos.parquet", [
+        combo_row("c3", "yes3", "no3", [1, 2, 3], [10, 20, 30], ["token1"] * 3),
+        combo_row("c4", "yes4", "no4", [1, 2, 4], [10, 20, 40], ["token1", "token1", "token2"]),
+    ])
+    write_fills(data / "fills.parquet", [
+        fill_row(buy, "yes3", 0.40, 1), fill_row(buy, "yes4", 0.20, 1),
+    ])
+    write_trades(data / "trades", "2026-09", [
+        (mid, price, buy - 10) for mid, price in enumerate((0.5, 0.5, 0.5, 1 - 2**-10), 1)
+    ])
+    r = run_score(data, data / "fills.parquet", data / "combos.parquet", data / "out")
+    assert r["markup"]["n"] == 2, r["markup"]
+    ratio = r["markup"]["price_over_product"]
+    product, tiny = 0.5**3, 0.5**2 * 2**-10
+    assert np.isclose(ratio, (0.40 + 0.20) / (product + tiny)), ratio
+    assert not np.isclose(ratio, (0.40 / product + 0.20 / tiny) / 2), ratio
 
 
 def planted(data, fair):
@@ -339,6 +361,7 @@ def run_unit():
         ("no", test_no_leg), ("first", test_first_purchase),
         ("drop", test_unsettled_and_late), ("split", test_split),
         ("future", test_future_trade), ("boot", test_bootstrap),
+        ("markup", test_markup_ratio),
         ("again", test_second_score),
     ]
     with TemporaryDirectory() as tmp:
@@ -356,7 +379,8 @@ if __name__ == "__main__":
         with TemporaryDirectory() as tmp:
             {"hex": test_hex, "yes": test_yes_only, "same": test_same_event, "no": test_no_leg,
              "first": test_first_purchase, "drop": test_unsettled_and_late, "split": test_split,
-             "future": test_future_trade, "boot": test_bootstrap, "again": test_second_score}[args.one](Path(tmp))
+             "future": test_future_trade, "boot": test_bootstrap, "markup": test_markup_ratio,
+             "again": test_second_score}[args.one](Path(tmp))
     elif args.explore:
         test_explore()
     else:

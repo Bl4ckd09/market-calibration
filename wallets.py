@@ -120,7 +120,7 @@ def eligible(db, data):
         )
         SELECT market_id, event_id, outcome, sched_ts, epoch(sched_ts) AS deadline,
             (dense_rank() OVER (ORDER BY event_id))::INTEGER AS event,
-            (epoch(first) // 86400)::INTEGER AS day,
+            floor(epoch(first) / 86400)::INTEGER AS day,
             CASE WHEN NOT whole OR sched_ts < TIMESTAMPTZ '2025-12-01' THEN -1
                  WHEN sched_ts < TIMESTAMPTZ '2026-01-01' THEN 0 ELSE 1 END::INTEGER AS month
         FROM spanned WHERE sched_ts < TIMESTAMPTZ '2026-02-01'

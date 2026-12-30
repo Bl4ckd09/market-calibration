@@ -38,6 +38,17 @@ def write(data, markets, trades):
                 TO '{data}/wallet_trades/{month}.parquet'""")
 
 
+def test_eligible_utc_day(data):
+    day = DEC // W.DAY
+    times = (0, 11 * 3600 + 59 * 60, 12 * 3600 + 60, W.DAY - 60, W.DAY)
+    write(data, [(i, i, DEC + t, 1) for i, t in enumerate(times, 1)],
+          [(DEC - 1, 1, 0.5, 1, 1, 2)])
+    with duckdb.connect() as db:
+        W.eligible(db, data)
+        days = [d for (d,) in db.execute("SELECT day FROM markets ORDER BY market_id").fetchall()]
+    assert days == [day] * 4 + [day + 1], days
+
+
 def skills(db, month):
     return {w: (n, s) for w, n, s in db.execute(f"SELECT wallet, events, skill FROM skill WHERE month = {month}").fetchall()}
 
@@ -133,6 +144,7 @@ def test_end_to_end(data):
 
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
+        test_eligible_utc_day(Path(tmp) / "utc-day")
         test_skill(Path(tmp) / "skill")
         test_cutoff(Path(tmp) / "cutoff")
         test_end_to_end(Path(tmp) / "e2e")

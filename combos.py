@@ -298,7 +298,7 @@ def score(data, fills, combos, start, end, legs_end, results):
             for row in db.execute("SELECT DISTINCT strftime(to_timestamp(ts), '%Y-%m') FROM main ORDER BY 1").fetchall():
                 months[row[0]] = pack("main", f"WHERE strftime(to_timestamp(ts), '%Y-%m') = '{row[0]}'")
             mk = db.execute("""
-                SELECT avg(m.price - p.product), avg(m.price / p.product), count(*)
+                SELECT avg(m.price - p.product), avg(m.price) / avg(p.product), count(*)
                 FROM main m JOIN prod p USING (id)
                 WHERE p.nlp = m.n_legs AND p.age <= 3600 AND p.product > 0""").fetchone()
             sens = db.execute("""
