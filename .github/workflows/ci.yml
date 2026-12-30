@@ -17,4 +17,6 @@ jobs:
           python-version: "3.12"
       - run: pip install duckdb numpy matplotlib pytz
       - run: python test_calibrate.py
+      - run: python test_combos.py
+      - run: python test_wallets.py
       - run: python check_mutations.py
