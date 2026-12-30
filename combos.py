@@ -91,17 +91,6 @@ def fetch(data):
         list(pool.map(week, range(start, end, WEEK)))
 
 
-def ensure_trades(data):
-    trades = Path(data) / "trades"
-    if trades.exists():
-        return trades
-    src = Path.home() / "market-calibration-rescore/data/trades"
-    if not src.exists():
-        raise FileNotFoundError(f"Missing {trades} and {src}")
-    trades.symlink_to(src)
-    return trades
-
-
 def month_files(trades, start, end):
     t0 = datetime.fromtimestamp(start - HOUR, timezone.utc)
     t1 = datetime.fromtimestamp(end - 1, timezone.utc)
@@ -109,7 +98,7 @@ def month_files(trades, start, end):
     while (y, m) <= (t1.year, t1.month):
         path = trades / f"{y}-{m:02d}.parquet"
         if not path.exists():
-            raise FileNotFoundError(f"Missing {path}")
+            raise FileNotFoundError(f"Missing {path}; run data/fetch.sh first")
         files.append(path)
         m += 1
         if m == 13:
@@ -165,7 +154,7 @@ def score(data, fills, combos, start, end, legs_end, results):
     markets = data / "markets.parquet"
     if not markets.exists():
         raise FileNotFoundError(f"Missing {markets}")
-    trades = month_files(ensure_trades(data), start, end)
+    trades = month_files(data / "trades", start, end)
     results.mkdir(parents=True, exist_ok=True)
     with path.open("x") as report:
         report.write('{"status": "incomplete"}\n')
@@ -348,8 +337,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("fetch", "score"))
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
-    parser.add_argument("--fills", default="data/combo-test/fills-*.parquet")
-    parser.add_argument("--combos", type=Path, default=Path("data/combos.parquet"))
+    parser.add_argument("--fills")
+    parser.add_argument("--combos", type=Path)
     parser.add_argument("--start", default=START)
     parser.add_argument("--end", default=END)
     parser.add_argument("--legs-end", default=None)
@@ -361,7 +350,9 @@ def main():
         else:
             start, end = epoch(args.start), epoch(args.end)
             legs = epoch(args.legs_end or args.end)
-            score(args.data_dir, args.fills, args.combos, start, end, legs, args.results_dir)
+            fills = str(args.data_dir / "combo_fills/fills-*.parquet") if args.fills is None else args.fills
+            combos = args.data_dir / "combos.parquet" if args.combos is None else args.combos
+            score(args.data_dir, fills, combos, start, end, legs, args.results_dir)
     except (ValueError, FileNotFoundError, FileExistsError) as exc:
         parser.exit(1, f"{exc}\n")
 

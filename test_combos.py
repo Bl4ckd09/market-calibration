@@ -321,8 +321,10 @@ def convert_explore(src_glob, dest):
 
 def test_explore():
     root = Path("data")
-    C.ensure_trades(root)
-    combos = root / "combo-explore/combos.parquet"
+    private = root / "combo-explore"
+    if not private.is_dir():
+        raise SystemExit(f"Missing private exploration data: {private}")
+    combos = private / "combos.parquet"
     cases = [
         ("july", "data/combo-explore/raw*.parquet", "2026-07-06", "2026-07-20", 40484, 0.0231),
         ("august", "data/combo-explore/aug/raw*.parquet", "2026-08-10", "2026-08-24", 37168, 0.0160),
